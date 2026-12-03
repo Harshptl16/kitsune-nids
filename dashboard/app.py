@@ -63,6 +63,11 @@ def build_chart(df: pd.DataFrame, bands: pd.DataFrame, threshold: float | None) 
     return alt.layer(*layers).properties(height=360).configure_axis(grid=True, gridOpacity=0.15)
 
 
+def top_macs(alert: dict, limit: int = 2) -> str:
+    macs = alert.get("top_source_macs", [])[:limit]
+    return ", ".join(f"{mac} ({n})" for mac, n in macs) or "-"
+
+
 def alert_table(alerts: list[dict], t0: float) -> pd.DataFrame:
     rows = []
     for a in alerts:  # newest first
@@ -74,6 +79,7 @@ def alert_table(alerts: list[dict], t0: float) -> pd.DataFrame:
             "peak score": round(a["peak_score"], 3),
             "packets over": a["packets_over"],
             "top sources": summarize_sources(a),
+            "top MACs": top_macs(a),
             "status": "OPEN" if end is None else "closed",
         })
     return pd.DataFrame(rows)
@@ -92,7 +98,8 @@ def main() -> None:
     banner = st.empty()
     kpis = st.empty()
     chart = st.empty()
-    st.subheader("Alerts")
+    open_box = st.empty()
+    st.subheader("Alert history")
     table = st.empty()
 
     while True:
@@ -127,6 +134,13 @@ def main() -> None:
                                "end": (a["end_ts"] if a.get("end_ts") else snap.score_times[-1]) - t0}
                               for a in snap.alerts])
         chart.altair_chart(build_chart(downsample(df), bands, threshold), use_container_width=True)
+
+        with open_box.container():
+            if open_alert:
+                st.subheader("🔴 Open alert")
+                st.dataframe(alert_table([open_alert], t0), hide_index=True, use_container_width=True)
+            else:
+                st.caption("No open alert right now.")
 
         if snap.alerts:
             table.dataframe(alert_table(snap.alerts, t0), hide_index=True, use_container_width=True)
