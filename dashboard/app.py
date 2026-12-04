@@ -63,6 +63,11 @@ def build_chart(df: pd.DataFrame, bands: pd.DataFrame, threshold: float | None) 
     return alt.layer(*layers).properties(height=360).configure_axis(grid=True, gridOpacity=0.15)
 
 
+def top_source(alert: dict | None) -> str:
+    srcs = alert.get("top_sources", []) if alert else []
+    return srcs[0][0] if srcs else "-"
+
+
 def top_macs(alert: dict, limit: int = 2) -> str:
     macs = alert.get("top_source_macs", [])[:limit]
     return ", ".join(f"{mac} ({n})" for mac, n in macs) or "-"
@@ -78,6 +83,7 @@ def alert_table(alerts: list[dict], t0: float) -> pd.DataFrame:
             "lasted (s)": "ongoing" if end is None else round(end - a["start_ts"], 1),
             "peak score": round(a["peak_score"], 3),
             "packets over": a["packets_over"],
+            "likely source": top_source(a),
             "top sources": summarize_sources(a),
             "top MACs": top_macs(a),
             "status": "OPEN" if end is None else "closed",
@@ -118,17 +124,19 @@ def main() -> None:
 
         open_alert = snap.open_alert
         if open_alert:
-            banner.error(f"🚨 **ALERT** — peak score {open_alert['peak_score']:.3g}. "
-                         f"Sources: {summarize_sources(open_alert)}")
+            banner.error(f"🚨 **ALERT — likely source {top_source(open_alert)}** · "
+                         f"peak score {open_alert['peak_score']:.3g} · "
+                         f"sources: {summarize_sources(open_alert)}")
         else:
             banner.success("✅ **Traffic normal**")
 
         with kpis.container():
-            c1, c2, c3, c4 = st.columns(4)
+            c1, c2, c3, c4, c5 = st.columns(5)
             c1.metric("Status", "ALERT" if open_alert else "Normal")
-            c2.metric("Alerts so far", len(snap.alerts))
-            c3.metric("Highest score", f"{max(snap.scores):.2f}")
-            c4.metric("Threshold", f"{threshold:.3f}" if threshold else "—")
+            c2.metric("Likely source", top_source(open_alert) if open_alert else "—")
+            c3.metric("Alerts so far", len(snap.alerts))
+            c4.metric("Highest score", f"{max(snap.scores):.2f}")
+            c5.metric("Threshold", f"{threshold:.3f}" if threshold else "—")
 
         bands = pd.DataFrame([{"start": a["start_ts"] - t0,
                                "end": (a["end_ts"] if a.get("end_ts") else snap.score_times[-1]) - t0}
