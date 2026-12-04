@@ -63,6 +63,18 @@ def test_two_bursts_two_alerts():
     assert [x.id for x in a.alerts] == [1, 2]
 
 
+def test_hold_merges_bursts_with_short_gap():
+    def run(hold):
+        a = Alerter(th(), k=3, n=10, hold=hold)
+        for i in range(120):
+            a.update(pkt(i * 0.1), 5.0 if (20 <= i < 30 or 40 <= i < 50) else 0.1)
+        return a
+    assert len(run(0.0).alerts) == 2
+    merged = run(5.0)
+    assert len(merged.alerts) == 1
+    assert merged.alerts[0].end_ts is not None and merged.alerts[0].end_ts > 4.0
+
+
 def test_bad_k_n():
     with pytest.raises(ValueError):
         Alerter(th(), k=10, n=5)

@@ -80,7 +80,7 @@ def run(args) -> dict:
                           "(fit one with nids.detect.Threshold on a benign run)", file=sys.stderr)
                 continue
             if alerter is None:
-                alerter = Alerter(threshold, k=args.k, n=args.n)
+                alerter = Alerter(threshold, k=args.k, n=args.n, hold=getattr(args, "hold", 0.0))
 
             if store and counts["scored"] % sample_every == 0:
                 store.add_score(pkt.ts, result.score)
@@ -131,6 +131,8 @@ def main(argv=None) -> None:
     ap.add_argument("--threshold", type=float, help="alert threshold; without it, score only")
     ap.add_argument("--k", type=int, default=5, help="debounce: alert when k of last n exceed threshold")
     ap.add_argument("--n", type=int, default=50)
+    ap.add_argument("--hold", type=float, default=5.0,
+                    help="keep an alert open until traffic stays quiet this many seconds")
     ap.add_argument("--sample-every", type=int, default=10, help="store 1 score per N scored packets")
     ap.add_argument("--fm-grace", type=int)
     ap.add_argument("--ad-grace", type=int)
