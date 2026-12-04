@@ -17,6 +17,7 @@ likely attacker.
 
 from __future__ import annotations
 
+import time
 from collections import Counter, deque
 from dataclasses import dataclass, field
 
@@ -37,10 +38,25 @@ class Alert:
     end_ts: float | None = None               # set when the incident closes
     id: int = 0
 
+    def top_source(self) -> str:
+        """The address that sent the most over-threshold packets: the likely attacker."""
+        return self.top_sources[0][0] if self.top_sources else "unknown"
+
     def summary(self) -> str:
         who = ", ".join(f"{ip} ({n})" for ip, n in self.top_sources[:3]) or "unknown"
-        return (f"ALERT #{self.id} at {self.start_ts:.3f}: peak score {self.peak_score:.3g} "
-                f"(threshold {self.threshold:.3g}); sources: {who}")
+        when = time.strftime("%H:%M:%S", time.localtime(self.start_ts))
+        return (f"ALERT #{self.id} at {when}: likely source {self.top_source()}; "
+                f"peak score {self.peak_score:.3g} (threshold {self.threshold:.3g}); sources: {who}")
+
+    def update_line(self) -> str:
+        n = self.top_sources[0][1] if self.top_sources else 0
+        return (f"  ... #{self.id} still open: likely source {self.top_source()} "
+                f"({n} packets over, peak {self.peak_score:.3g})")
+
+    def closed_line(self) -> str:
+        lasted = (self.end_ts or self.start_ts) - self.start_ts
+        return (f"ENDED #{self.id} after {lasted:.1f}s: likely source {self.top_source()}, "
+                f"{self.packets_over} packets over, peak {self.peak_score:.3g}")
 
 
 @dataclass

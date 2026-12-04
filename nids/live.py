@@ -61,6 +61,8 @@ def run(args) -> dict:
     source = make_source(args)
     t0 = time.perf_counter()
     last_save = time.monotonic()
+    last_open = None
+    last_update = 0.0
     try:
         for pkt in source:
             result = det.process(pkt)
@@ -85,7 +87,16 @@ def run(args) -> dict:
             alert = alerter.update(pkt, result.score)
             if alert:
                 counts["alerts"] += 1
-                print(alert.summary())
+                print(alert.summary(), flush=True)
+            cur = alerter.open_alert
+            if last_open is not None and cur is not last_open:
+                print(last_open.closed_line(), flush=True)
+            if cur is not None and pkt.ts - last_update >= 3.0:
+                print(cur.update_line(), flush=True)
+                last_update = pkt.ts
+            if cur is not last_open:
+                last_update = pkt.ts
+            last_open = cur
             if store and time.monotonic() - last_save >= SAVE_EVERY:
                 # write at most once a second: a commit per packet locks the file under load
                 store.save_alerts(alerter.alerts[-200:])  # includes the open one and just-closed ones
