@@ -3,7 +3,8 @@
 A single high score is often noise. An alert fires when at least `k` of the
 last `n` scored packets exceed the threshold. While that condition stays true
 the incident stays open (no duplicate alerts); it closes once the window
-falls back below k, and the next burst opens a new alert.
+falls back below k for `hold` seconds, and the next burst opens a new alert.
+With hold=0 an alert closes the moment the window drops below k.
 
     alerter = Alerter(threshold, k=5, n=50)
     for result in detector results:
@@ -64,6 +65,8 @@ class Alerter:
     threshold: Threshold
     k: int = 5
     n: int = 50
+    hold: float = 0.0                         # seconds of quiet (packet time) before an open alert closes
+    _quiet_since: float | None = field(default=None, init=False)
     _window: deque = field(default_factory=deque, init=False)
     _over_in_window: int = field(default=0, init=False)
     _open: Alert | None = field(default=None, init=False)
@@ -88,6 +91,8 @@ class Alerter:
             self._mac[pkt.src_mac] += 1
 
         firing = self._over_in_window >= self.k
+        if firing:
+            self._quiet_since = None
         if firing and self._open is None:
             self._open = Alert(start_ts=pkt.ts, peak_ts=pkt.ts, peak_score=score,
                                threshold=self.threshold.value, top_sources=[], top_source_macs=[],
@@ -101,7 +106,12 @@ class Alerter:
                     self._open.peak_score, self._open.peak_ts = score, pkt.ts
                 self._refresh(self._open)
             if not firing:
-                self._open.end_ts = pkt.ts
+                if self._quiet_since is None:
+                    self._quiet_since = pkt.ts
+                if pkt.ts - self._quiet_since < self.hold:
+                    return None
+                self._open.end_ts = self._quiet_since
+                self._quiet_since = None
                 self._open = None
                 self._src.clear()
                 self._mac.clear()
