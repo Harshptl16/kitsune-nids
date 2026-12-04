@@ -41,7 +41,13 @@ class AlertStore:
     def __init__(self, path: str | Path = ":memory:"):
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        # The detector writes while the dashboard reads the same file. WAL lets readers and the
+        # writer work at the same time, and a long timeout avoids "database is locked".
+        self.db = sqlite3.connect(str(path), timeout=30, check_same_thread=False)
+        if path != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA busy_timeout=30000")
         self.db.executescript(SCHEMA)
 
     def save_alert(self, a: Alert) -> None:
@@ -49,6 +55,14 @@ class AlertStore:
             "INSERT OR REPLACE INTO alerts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (a.id, a.start_ts, a.end_ts, a.peak_ts, a.peak_score, a.threshold, a.packets_over,
              json.dumps(a.top_sources), json.dumps(a.top_source_macs)))
+        self.db.commit()
+
+    def save_alerts(self, alerts: list[Alert]) -> None:
+        """Insert or update several alerts with a single commit."""
+        self.db.executemany(
+            "INSERT OR REPLACE INTO alerts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(a.id, a.start_ts, a.end_ts, a.peak_ts, a.peak_score, a.threshold, a.packets_over,
+              json.dumps(a.top_sources), json.dumps(a.top_source_macs)) for a in alerts])
         self.db.commit()
 
     def add_score(self, ts: float, score: float) -> None:

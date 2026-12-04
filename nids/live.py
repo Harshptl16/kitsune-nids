@@ -32,6 +32,8 @@ from nids.detect import Alerter, AlertStore, Threshold
 from nids.model.kitnet import KitNET
 from nids.pipeline import Detector
 
+SAVE_EVERY = 1.0  # seconds between store commits
+
 
 def make_source(args):
     if args.iface:
@@ -58,6 +60,7 @@ def run(args) -> dict:
     counts = {"packets": 0, "scored": 0, "alerts": 0}
     source = make_source(args)
     t0 = time.perf_counter()
+    last_save = time.monotonic()
     try:
         for pkt in source:
             result = det.process(pkt)
@@ -83,8 +86,10 @@ def run(args) -> dict:
             if alert:
                 counts["alerts"] += 1
                 print(alert.summary())
-            if alerter.open_alert and store:
-                store.save_alert(alerter.open_alert)
+            if store and time.monotonic() - last_save >= SAVE_EVERY:
+                # write at most once a second: a commit per packet locks the file under load
+                store.save_alerts(alerter.alerts[-200:])  # includes the open one and just-closed ones
+                last_save = time.monotonic()
             if args.progress_every and counts["packets"] % args.progress_every == 0:
                 rate = counts["packets"] / (time.perf_counter() - t0)
                 print(f"  {counts['packets']:,} packets  {rate:,.0f} pkt/s  "
